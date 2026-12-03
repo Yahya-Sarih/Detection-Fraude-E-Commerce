@@ -139,7 +139,7 @@ Make sure you have installed:
 ### 2. Clone the repository
 
 ```bash
-git clone https://github.com/YOUR-USERNAME/Detection-Fraude-E-Commerce.git
+git clone https://github.com/Yahya-Sarih/Detection-Fraude-E-Commerce.git
 cd Detection-Fraude-E-Commerce
 ```
 
