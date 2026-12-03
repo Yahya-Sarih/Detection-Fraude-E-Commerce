@@ -199,11 +199,6 @@ The system is designed to provide:
 - Detection explanations based on Prolog rules.
 - Statistics and visualizations through the dashboard.
 
-## 👥 Project Team
-
-**Group 5**
-
-This project is developed collaboratively by the members of Group 5.
 
 ## 🎓 Academic Context
 
@@ -215,8 +210,4 @@ This project is developed as part of an academic assignment to explore the integ
 
 ---
 
-<p align="center">
-  <strong>Group 5 — E-Commerce Fraud Detection System</strong>
-  <br/>
-  Built with Python, Prolog and Streamlit.
-</p>
+
