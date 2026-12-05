@@ -1,7 +1,7 @@
 import pandas as pd
 
 # 1. Lire le fichier
-df = pd.read_csv("commandes.csv")
+df = pd.read_csv("data/orders1.csv")
 
 # 2. Transformer le texte des dates en vraies dates
 df["date_creation_compte"] = pd.to_datetime(df["date_creation_compte"])
