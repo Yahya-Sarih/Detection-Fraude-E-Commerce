@@ -3,6 +3,7 @@ import pandas as pd
 import janus_swi as janus
 
 from pathlib import Path
+from frequency import preparer_frequence
 
 
 # ============================================================
@@ -13,7 +14,7 @@ from pathlib import Path
 DOSSIER = Path(__file__).resolve().parent
 
 # Chemins des fichiers necessaires
-FICHIER_CSV = DOSSIER / "frequency_data.csv"
+FICHIER_CSV = DOSSIER.parent / "data" / "orders1.csv"
 FICHIER_PROLOG = DOSSIER / "frequency_rules.pl"
 
 
@@ -28,7 +29,6 @@ def convertir_en_atome(valeur):
     """
 
     valeur = str(valeur)
-
     valeur = valeur.replace("\\", "\\\\")
     valeur = valeur.replace("'", "\\'")
 
@@ -36,7 +36,7 @@ def convertir_en_atome(valeur):
 
 
 # ============================================================
-# 3. CHARGEMENT DU FICHIER CSV
+# 3. CHARGEMENT DU DATASET
 # ============================================================
 
 def charger_dataset():
@@ -45,8 +45,7 @@ def charger_dataset():
 
     if not FICHIER_CSV.exists():
         raise FileNotFoundError(
-            f"Fichier introuvable : {FICHIER_CSV}\n"
-            "Execute d'abord frequency.py."
+            f"Fichier introuvable : {FICHIER_CSV}"
         )
 
     df = pd.read_csv(FICHIER_CSV)
@@ -82,12 +81,13 @@ def verifier_dataset(df):
 
         print(f"{colonne} : OK")
 
-    # Verifier les dates
-    df["date_commande"] = pd.to_numeric(
+    # Convertir les dates en format datetime
+    df["date_commande"] = pd.to_datetime(
         df["date_commande"],
         errors="coerce"
     )
 
+    # Supprimer les commandes avec des donnees obligatoires manquantes
     df = df.dropna(
         subset=[
             "id_commande",
@@ -144,7 +144,10 @@ def transmettre_donnees(df):
             ligne["id_client"]
         )
 
-        date = int(ligne["date_commande"])
+        # Convertir la date en timestamp Unix
+        date = int(
+            pd.Timestamp(ligne["date_commande"]).timestamp()
+        )
 
         # Attributs obligatoires
         faits.append(
@@ -237,14 +240,11 @@ def afficher_resultats(resultats):
     for resultat in resultats:
 
         print("\nCommande :", resultat["id_commande"])
-
         print("Points de risque :", resultat["points"])
-
         print("Raison :", resultat["raison"])
 
         print("-" * 60)
 
-    # Calcul du nombre total de detections
     print("\nNombre total de detections :", len(resultats))
 
 
@@ -390,8 +390,10 @@ def afficher_resume(resultats, scores):
             for details in scores.values()
         )
 
-        print("\nNombre de commandes avec au moins une detection :",
-              len(scores))
+        print(
+            "\nNombre de commandes avec au moins une detection :",
+            len(scores)
+        )
 
         print("Score maximal observe :", score_max, "/ 50")
 
@@ -409,10 +411,14 @@ def main():
     print("              PYTHON + JANUS")
     print("=" * 60)
 
-    # Charger et verifier les donnees
+    # Charger le dataset original
     df = charger_dataset()
 
+    # Verifier les donnees
     df = verifier_dataset(df)
+
+    # Preparer les donnees avec Pandas
+    df = preparer_frequence(df)
 
     # Charger les regles Prolog
     charger_regles()
