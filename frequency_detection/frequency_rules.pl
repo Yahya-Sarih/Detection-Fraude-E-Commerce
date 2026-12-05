@@ -285,3 +285,4 @@ risque(Id, frequence, 5, Raison) :-
         'Appareils multiples : ~w appareils differents en ~w secondes.',
         [Nombre, Fenetre]
     ).
+
