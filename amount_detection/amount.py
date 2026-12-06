@@ -1,4 +1,6 @@
 import pandas as pd # import of the pandas library
+
+
 def preparer(df): # here i chose a function that will take a data frame and ads the blocs i would need to it , the engine would feed the data frame later .
     df = df.copy()
     df["_date"] = pd.to_datetime(df["date_commande"])
