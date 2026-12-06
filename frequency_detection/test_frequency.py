@@ -1,32 +1,73 @@
 
+"""
+test_frequency.py - vérifie automatiquement la famille FREQUENCE.
+
+Partie 1 : frequency.py (Pandas)
+    -> les colonnes ajoutées sont correctes.
+
+Partie 2 : frequency_rules.pl (Prolog)
+    -> les règles R1, R2, R3 et R4 se déclenchent correctement.
+
+Partie 3 : Python + Prolog
+    -> les données préparées par Pandas sont correctement transmises à Prolog.
+
+Lancer depuis la racine du dépôt :
+    python frequency_detection/test_frequency.py
+"""
+
+import os
+import sys
+from pathlib import Path
+
 import pandas as pd
+
+# Sous Windows, indiquer l'emplacement de SWI-Prolog
+os.environ.setdefault("SWI_HOME_DIR", r"C:\Program Files\swipl")
+
 import janus_swi as janus
 
-from pathlib import Path
+
+# ============================================================
+# CONFIGURATION
+# ============================================================
+
+ICI = Path(__file__).resolve().parent
+
+sys.path.insert(0, str(ICI))
+
 from frequency import preparer_frequence
 
+FICHIER_REGLES = ICI / "frequency_rules.pl"
 
-# ============================================================
-# 1. CONFIGURATION DES FICHIERS
-# ============================================================
-
-# Recuperer le dossier contenant ce script
-DOSSIER = Path(__file__).resolve().parent
-
-# Chemins des fichiers necessaires
-FICHIER_CSV = DOSSIER.parent / "data" / "orders1.csv"
-FICHIER_PROLOG = DOSSIER / "frequency_rules.pl"
+reussis = 0
+rates = 0
 
 
 # ============================================================
-# 2. CONVERSION DES VALEURS EN ATOMES PROLOG
+# FONCTIONS UTILITAIRES POUR LES TESTS
 # ============================================================
+
+def verifier(nom, obtenu, attendu):
+    """Compare le résultat obtenu avec le résultat attendu."""
+
+    global reussis, rates
+
+    if obtenu == attendu:
+        reussis += 1
+        print(f"  OK     {nom}")
+    else:
+        rates += 1
+        print(f"  ECHEC  {nom} -> attendu {attendu}, obtenu {obtenu}")
+
+
+def est_vide(valeur):
+    """Vérifie si une valeur est vide (NaN)."""
+
+    return pd.isna(valeur)
+
 
 def convertir_en_atome(valeur):
-    """
-    Convertir une valeur Python en atome Prolog.
-    Les caracteres speciaux sont proteges.
-    """
+    """Convertit une valeur Python en atome Prolog."""
 
     valeur = str(valeur)
     valeur = valeur.replace("\\", "\\\\")
@@ -35,417 +76,373 @@ def convertir_en_atome(valeur):
     return "'" + valeur + "'"
 
 
-# ============================================================
-# 3. CHARGEMENT DU DATASET
-# ============================================================
+def vider_donnees():
+    """Supprime les anciens faits attr/3 des tests."""
 
-def charger_dataset():
-
-    print("\n[1] CHARGEMENT DU DATASET")
-
-    if not FICHIER_CSV.exists():
-        raise FileNotFoundError(
-            f"Fichier introuvable : {FICHIER_CSV}"
-        )
-
-    df = pd.read_csv(FICHIER_CSV)
-
-    print("Dataset charge avec succes.")
-    print("Nombre de commandes :", len(df))
-
-    return df
+    janus.query_once("retractall(attr(_, _, _))")
 
 
-# ============================================================
-# 4. VERIFICATION DES DONNEES
-# ============================================================
+def ajouter_commande(id_commande, client, date,
+                     methode=None, appareil=None):
+    """Ajoute les attributs d'une commande dans Prolog."""
 
-def verifier_dataset(df):
+    commande = convertir_en_atome(id_commande)
+    client = convertir_en_atome(client)
 
-    print("\n[2] VERIFICATION DES DONNEES")
-
-    colonnes = [
-        "id_commande",
-        "id_client",
-        "date_commande",
-        "methode_paiement",
-        "id_appareil"
-    ]
-
-    for colonne in colonnes:
-
-        if colonne not in df.columns:
-            raise ValueError(
-                f"Colonne manquante : {colonne}"
-            )
-
-        print(f"{colonne} : OK")
-
-    # Convertir les dates en format datetime
-    df["date_commande"] = pd.to_datetime(
-        df["date_commande"],
-        errors="coerce"
-    )
-
-    # Supprimer les commandes avec des donnees obligatoires manquantes
-    df = df.dropna(
-        subset=[
-            "id_commande",
-            "id_client",
-            "date_commande"
-        ]
-    ).copy()
-
-    print("\nNombre de commandes valides :", len(df))
-
-    return df
-
-
-# ============================================================
-# 5. CHARGEMENT DES REGLES PROLOG
-# ============================================================
-
-def charger_regles():
-
-    print("\n[3] CHARGEMENT DES REGLES PROLOG")
-
-    if not FICHIER_PROLOG.exists():
-        raise FileNotFoundError(
-            f"Fichier Prolog introuvable : {FICHIER_PROLOG}"
-        )
-
-    janus.consult(str(FICHIER_PROLOG))
-
-    print("Regles Prolog chargees avec succes.")
-
-
-# ============================================================
-# 6. TRANSMISSION DES DONNEES A PROLOG
-# ============================================================
-
-def transmettre_donnees(df):
-
-    print("\n[4] TRANSMISSION DES DONNEES A PROLOG")
-
-    # Supprimer les anciennes donnees de test
     janus.query_once(
-        "retractall(attr(_, _, _))"
+        f"assertz(attr({commande}, id_client, {client}))"
     )
 
-    faits = []
+    janus.query_once(
+        f"assertz(attr({commande}, date_commande, {int(date)}))"
+    )
+
+    if methode is not None:
+        methode = convertir_en_atome(methode)
+
+        janus.query_once(
+            f"assertz(attr({commande}, methode_paiement, {methode}))"
+        )
+
+    if appareil is not None:
+        appareil = convertir_en_atome(appareil)
+
+        janus.query_once(
+            f"assertz(attr({commande}, id_appareil, {appareil}))"
+        )
+
+
+def points(id_commande):
+    """Retourne les points attribués à une commande."""
+
+    commande = convertir_en_atome(id_commande)
+
+    resultat = janus.query_once(
+        f"findall(P, risque({commande}, frequence, P, _), L)"
+    )
+
+    return sorted(resultat["L"])
+
+
+def transmettre_dataframe(df):
+    """Transmet les données préparées par Pandas à Prolog."""
+
+    vider_donnees()
 
     for _, ligne in df.iterrows():
 
-        commande = convertir_en_atome(
-            ligne["id_commande"]
-        )
-
-        client = convertir_en_atome(
-            ligne["id_client"]
-        )
-
-        # Convertir la date en timestamp Unix
         date = int(
             pd.Timestamp(ligne["date_commande"]).timestamp()
         )
 
-        # Attributs obligatoires
-        faits.append(
-            f"attr({commande}, id_client, {client})"
+        ajouter_commande(
+            id_commande=ligne["id_commande"],
+            client=ligne["id_client"],
+            date=date,
+            methode=ligne["methode_paiement"],
+            appareil=ligne["id_appareil"]
         )
-
-        faits.append(
-            f"attr({commande}, date_commande, {date})"
-        )
-
-        # Moyen de paiement
-        methode = ligne["methode_paiement"]
-
-        if pd.notna(methode):
-
-            methode = convertir_en_atome(methode)
-
-            faits.append(
-                f"attr({commande}, methode_paiement, {methode})"
-            )
-
-        # Identifiant de l'appareil
-        appareil = ligne["id_appareil"]
-
-        if pd.notna(appareil):
-
-            appareil = convertir_en_atome(appareil)
-
-            faits.append(
-                f"attr({commande}, id_appareil, {appareil})"
-            )
-
-    # Ajouter tous les faits dans la base Prolog
-    requete = "maplist(assertz, [" + ",".join(faits) + "])"
-
-    resultat = janus.query_once(requete)
-
-    if resultat["truth"] is not True:
-        raise RuntimeError(
-            "Erreur lors de la transmission des donnees."
-        )
-
-    print("Transmission terminee avec succes.")
-    print("Nombre de faits transmis :", len(faits))
 
 
 # ============================================================
-# 7. EXECUTION DES REGLES DE DETECTION
+# PARTIE 1 : frequency.py (PANDAS)
 # ============================================================
 
-def executer_detection():
+print("\n[1] frequency.py : preparer_frequence(df)")
 
-    print("\n[5] EXECUTION DES REGLES DE DETECTION")
+# Petite table inventée, volontairement désordonnée.
+commandes = pd.DataFrame({
+    "id_commande": ["a3", "a1", "b1", "a2"],
+    "id_client": ["A", "A", "B", "A"],
+    "date_commande": [
+        "2026-11-03 10:02:00",
+        "2026-11-03 10:00:00",
+        "2026-11-03 11:00:00",
+        "2026-11-03 10:01:00"
+    ],
+    "methode_paiement": ["Card", "Card", "PayPal", "BankTransfer"],
+    "id_appareil": ["D1", "D1", "D2", "D1"]
+})
 
-    resultats = []
+copie_avant = commandes.copy()
 
-    requete = janus.query(
-        "risque(Id, frequence, Points, Raison)"
+resultat = preparer_frequence(commandes)
+
+# Accéder aux commandes par leur identifiant
+ligne = {
+    r["id_commande"]: r
+    for r in resultat.to_dict(orient="records")
+}
+
+verifier(
+    "a1 : aucune commande précédente",
+    ligne["a1"]["frequence_nb_precedentes"],
+    0
+)
+
+verifier(
+    "a2 : une commande précédente",
+    ligne["a2"]["frequence_nb_precedentes"],
+    1
+)
+
+verifier(
+    "a3 : deux commandes précédentes",
+    ligne["a3"]["frequence_nb_precedentes"],
+    2
+)
+
+verifier(
+    "b1 : aucune commande précédente (autre client)",
+    ligne["b1"]["frequence_nb_precedentes"],
+    0
+)
+
+verifier(
+    "a1 : aucun intervalle précédent",
+    est_vide(ligne["a1"]["frequence_intervalle_precedent"]),
+    True
+)
+
+verifier(
+    "a2 : intervalle de 60 secondes",
+    ligne["a2"]["frequence_intervalle_precedent"],
+    60.0
+)
+
+verifier(
+    "a3 : intervalle de 60 secondes",
+    ligne["a3"]["frequence_intervalle_precedent"],
+    60.0
+)
+
+verifier(
+    "a2 : commande rapide",
+    ligne["a2"]["frequence_commande_rapide"],
+    True
+)
+
+verifier(
+    "b1 : pas de commande rapide",
+    ligne["b1"]["frequence_commande_rapide"],
+    False
+)
+
+verifier(
+    "le DataFrame original n'est pas modifié",
+    commandes.equals(copie_avant),
+    True
+)
+
+verifier(
+    "l'ordre initial des commandes est conservé",
+    list(resultat["id_commande"]),
+    list(commandes["id_commande"])
+)
+
+verifier(
+    "exactement 3 colonnes sont ajoutées",
+    sorted(set(resultat.columns) - set(commandes.columns)),
+    sorted([
+        "frequence_nb_precedentes",
+        "frequence_intervalle_precedent",
+        "frequence_commande_rapide"
+    ])
+)
+
+
+# ============================================================
+# PARTIE 2 : frequency_rules.pl (PROLOG)
+# ============================================================
+
+print("\n[2] frequency_rules.pl : tests des règles R1, R2, R3 et R4")
+
+janus.consult(FICHIER_REGLES.as_posix())
+
+
+# ------------------------------------------------------------
+# R1 : 5 commandes en 10 minutes -> 25 points
+# ------------------------------------------------------------
+
+vider_donnees()
+
+for i in range(5):
+    ajouter_commande(
+        f"r1_{i+1}",
+        "client_r1",
+        1000 + i * 60
     )
 
-    for resultat in requete:
-
-        detection = {
-            "id_commande": resultat["Id"],
-            "points": resultat["Points"],
-            "raison": resultat["Raison"]
-        }
-
-        resultats.append(detection)
-
-    return resultats
+verifier(
+    "R1 : 5 commandes en 10 minutes",
+    points("r1_1"),
+    [25]
+)
 
 
-# ============================================================
-# 8. AFFICHAGE DES RESULTATS INDIVIDUELS
-# ============================================================
+# ------------------------------------------------------------
+# R2 : 3 commandes consécutives avec intervalles <= 120 s
+# ------------------------------------------------------------
 
-def afficher_resultats(resultats):
+vider_donnees()
 
-    print("\n" + "=" * 60)
-    print("          RESULTATS DE LA DETECTION")
-    print("=" * 60)
-
-    if not resultats:
-
-        print("\nAucune anomalie de frequence detectee.")
-
-        return
-
-    for resultat in resultats:
-
-        print("\nCommande :", resultat["id_commande"])
-        print("Points de risque :", resultat["points"])
-        print("Raison :", resultat["raison"])
-
-        print("-" * 60)
-
-    print("\nNombre total de detections :", len(resultats))
-
-
-# ============================================================
-# 9. CALCUL DU SCORE DE RISQUE PAR COMMANDE
-# ============================================================
-
-def calculer_scores_commandes(resultats):
-
-    scores = {}
-
-    # Correspondance entre les raisons et les regles
-    regles = {
-        "Frequence elevee": "R1",
-        "Commandes rapprochees": "R2",
-        "Moyens de paiement multiples": "R3",
-        "Appareils multiples": "R4"
-    }
-
-    for resultat in resultats:
-
-        commande = resultat["id_commande"]
-        points = resultat["points"]
-        raison = resultat["raison"]
-
-        # Identifier la regle declenchee
-        nom_regle = None
-
-        for mot_cle, regle in regles.items():
-
-            if mot_cle in raison:
-                nom_regle = regle
-                break
-
-        if nom_regle is None:
-            continue
-
-        # Initialiser la commande si elle n'existe pas
-        if commande not in scores:
-
-            scores[commande] = {
-                "R1": 0,
-                "R2": 0,
-                "R3": 0,
-                "R4": 0
-            }
-
-        # Ne pas compter plusieurs fois la meme regle
-        scores[commande][nom_regle] = max(
-            scores[commande][nom_regle],
-            points
-        )
-
-    # Calculer le score total de chaque commande
-    for commande in scores:
-
-        total = sum(scores[commande].values())
-
-        # Le score maximal est de 50 points
-        scores[commande]["total"] = min(total, 50)
-
-    return scores
-
-
-# ============================================================
-# 10. AFFICHAGE DES SCORES PAR COMMANDE
-# ============================================================
-
-def afficher_scores_commandes(scores):
-
-    print("\n" + "=" * 65)
-    print("          SCORE DE RISQUE PAR COMMANDE")
-    print("=" * 65)
-
-    if not scores:
-
-        print("\nAucune commande suspecte.")
-
-        return
-
-    for commande, details in sorted(scores.items()):
-
-        print("\nCommande :", commande)
-
-        print("R1 - Frequence elevee :", details["R1"], "points")
-        print("R2 - Commandes rapprochees :", details["R2"], "points")
-        print("R3 - Moyens de paiement :", details["R3"], "points")
-        print("R4 - Appareils multiples :", details["R4"], "points")
-
-        print("-" * 45)
-
-        print(
-            "SCORE FINAL :",
-            details["total"],
-            "/ 50"
-        )
-
-        print("-" * 65)
-
-    print("\nNombre de commandes suspectes :", len(scores))
-
-
-# ============================================================
-# 11. RESUME DES DETECTIONS
-# ============================================================
-
-def afficher_resume(resultats, scores):
-
-    print("\n" + "=" * 60)
-    print("                  RESUME")
-    print("=" * 60)
-
-    total = len(resultats)
-
-    score_total = sum(
-        resultat["points"]
-        for resultat in resultats
+for i in range(3):
+    ajouter_commande(
+        f"r2_{i+1}",
+        "client_r2",
+        2000 + i * 60
     )
 
-    print("Nombre de detections :", total)
-    print("Somme des points des detections :", score_total)
-
-    # Nombre de detections par regle
-    for nom_regle, mot_cle in [
-        ("R1 - Frequence elevee", "Frequence elevee"),
-        ("R2 - Commandes rapprochees", "Commandes rapprochees"),
-        ("R3 - Moyens de paiement multiples", "Moyens de paiement multiples"),
-        ("R4 - Appareils multiples", "Appareils multiples")
-    ]:
-
-        nombre = sum(
-            mot_cle in resultat["raison"]
-            for resultat in resultats
-        )
-
-        print(f"{nom_regle} : {nombre}")
-
-    # Statistiques des scores par commande
-    if scores:
-
-        score_max = max(
-            details["total"]
-            for details in scores.values()
-        )
-
-        print(
-            "\nNombre de commandes avec au moins une detection :",
-            len(scores)
-        )
-
-        print("Score maximal observe :", score_max, "/ 50")
-
-    print("\nAnalyse terminee.")
+verifier(
+    "R2 : 3 commandes rapprochées",
+    points("r2_1"),
+    [15]
+)
 
 
-# ============================================================
-# 12. PROGRAMME PRINCIPAL
-# ============================================================
+# ------------------------------------------------------------
+# R3 : 3 moyens de paiement différents -> 5 points
+# ------------------------------------------------------------
 
-def main():
+vider_donnees()
 
-    print("=" * 60)
-    print("       FREQUENCY FRAUD DETECTION")
-    print("              PYTHON + JANUS")
-    print("=" * 60)
+methodes = ["Card", "PayPal", "BankTransfer"]
 
-    # Charger le dataset original
-    df = charger_dataset()
+for i, methode in enumerate(methodes):
+    ajouter_commande(
+        f"r3_{i+1}",
+        "client_r3",
+        3000 + i * 60,
+        methode=methode
+    )
 
-    # Verifier les donnees
-    df = verifier_dataset(df)
+verifier(
+    "R3 : 3 moyens de paiement différents",
+    points("r3_1"),
+    [5]
+)
 
-    # Preparer les donnees avec Pandas
-    df = preparer_frequence(df)
 
-    # Charger les regles Prolog
-    charger_regles()
+# ------------------------------------------------------------
+# R4 : 2 appareils différents -> 5 points
+# ------------------------------------------------------------
 
-    # Transmettre les donnees
-    transmettre_donnees(df)
+vider_donnees()
 
-    # Executer la detection
-    resultats = executer_detection()
+appareils = ["D1", "D2"]
 
-    # Afficher les detections individuelles
-    afficher_resultats(resultats)
+for i, appareil in enumerate(appareils):
+    ajouter_commande(
+        f"r4_{i+1}",
+        "client_r4",
+        4000 + i * 60,
+        appareil=appareil
+    )
 
-    # Calculer les scores par commande
-    scores = calculer_scores_commandes(resultats)
+verifier(
+    "R4 : 2 appareils différents",
+    points("r4_1"),
+    [5]
+)
 
-    # Afficher les scores finaux
-    afficher_scores_commandes(scores)
 
-    # Afficher le resume
-    afficher_resume(resultats, scores)
+# ------------------------------------------------------------
+# Test négatif : une seule commande ne doit rien déclencher
+# ------------------------------------------------------------
+
+vider_donnees()
+
+ajouter_commande(
+    "negative_1",
+    "client_negative",
+    5000,
+    methode="Card",
+    appareil="D1"
+)
+
+verifier(
+    "Aucune règle ne se déclenche avec une seule commande",
+    points("negative_1"),
+    []
+)
 
 
 # ============================================================
-# POINT D'ENTREE DU PROGRAMME
+# PARTIE 3 : PANDAS + PROLOG ENSEMBLE
 # ============================================================
 
-if __name__ == "__main__":
+print("\n[3] frequency.py + frequency_rules.pl ensemble")
 
-    main()
+# Créer un petit groupe de 5 commandes
+# Les commandes sont espacées de 60 secondes.
+commandes_integration = pd.DataFrame({
+    "id_commande": ["i1", "i2", "i3", "i4", "i5"],
+    "id_client": ["client_integration"] * 5,
+    "date_commande": [
+        "2026-11-05 10:00:00",
+        "2026-11-05 10:01:00",
+        "2026-11-05 10:02:00",
+        "2026-11-05 10:03:00",
+        "2026-11-05 10:04:00"
+    ],
+    "methode_paiement": [
+        "Card",
+        "PayPal",
+        "BankTransfer",
+        "Card",
+        "PayPal"
+    ],
+    "id_appareil": [
+        "D1",
+        "D2",
+        "D1",
+        "D2",
+        "D1"
+    ]
+})
+
+# Préparer les données avec Pandas
+resultat_integration = preparer_frequence(
+    commandes_integration
+)
+
+# Transmettre les données à Prolog
+transmettre_dataframe(resultat_integration)
+
+# Vérifier les intervalles calculés par Pandas
+ligne_integration = {
+    r["id_commande"]: r
+    for r in resultat_integration.to_dict(orient="records")
+}
+
+verifier(
+    "i2 : intervalle calculé par Pandas = 60 secondes",
+    ligne_integration["i2"]["frequence_intervalle_precedent"],
+    60.0
+)
+
+# Vérifier les règles Prolog sur la première commande
+verifier(
+    "i1 : R1, R2, R3 et R4 se déclenchent",
+    points("i1"),
+    [5, 5, 15, 25]
+)
+
+
+# ============================================================
+# BILAN FINAL
+# ============================================================
+
+print("\n" + "=" * 60)
+print("                 BILAN DES TESTS")
+print("=" * 60)
+
+print(f"\n{reussis} tests réussis")
+print(f"{rates} tests échoués")
+
+if rates == 0:
+    print("\nTous les tests sont réussis !")
+else:
+    print("\nCertains tests ont échoué. Vérifie les résultats.")
+
+sys.exit(1 if rates else 0)
