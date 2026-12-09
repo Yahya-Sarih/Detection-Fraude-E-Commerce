@@ -1,15 +1,25 @@
 import pandas as pd
 
-# 1. Lire le fichier
-df = pd.read_csv("data/orders1.csv")
 
-# 2. Transformer le texte des dates en vraies dates
-df["date_creation_compte"] = pd.to_datetime(df["date_creation_compte"])
-df["date_commande"] = pd.to_datetime(df["date_commande"])
+def preparer_incoherence(df):
+    df = df.copy()
 
-# 3. Calculer l'âge du compte en jours
-df["age_compte_jours"] = (df["date_commande"].dt.normalize() - df["date_creation_compte"]).dt.days
+    # Dates converties dans des colonnes TEMPORAIRES :
+    # date_creation_compte et date_commande restent intactes pour Prolog.
+    df["_date_creation"] = pd.to_datetime(df["date_creation_compte"])
+    df["_date_commande"] = pd.to_datetime(df["date_commande"])
 
-# 4. Afficher le résultat
-print(df[["id_commande", "id_client", "age_compte_jours"]].to_string())
-print("Nombre de commandes :", len(df))
+    # Âge du compte en jours au moment de la commande
+    df["incoherence_age_compte_jours"] = (
+        df["_date_commande"].dt.normalize() - df["_date_creation"]
+    ).dt.days
+
+    df = df.drop(columns=["_date_creation", "_date_commande"])
+    return df
+
+
+if __name__ == "__main__":
+    df = pd.read_csv("data/orders1.csv")
+    resultat = preparer_incoherence(df)
+    print(resultat[["id_commande", "id_client", "incoherence_age_compte_jours"]].to_string())
+    print("Nombre de commandes :", len(resultat))
