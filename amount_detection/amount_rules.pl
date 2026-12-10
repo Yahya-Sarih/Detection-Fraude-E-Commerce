@@ -33,7 +33,7 @@ risque(Id , montant , 30 , Raison):-
 risque(Id , montant , 40 , Raison):-
   attr(Id , montant , M), 
   attr(Id , montant_nb_precedentes , Nb_prec),
-  attr(Id , montant_mediane_precedente , Nb_med_prec),% here i pulled the  mediane of the amounts of previous orders of the client
+  attr(Id , montant_mediane_precedente , Nb_med_prec), % here i pulled the  mediane of the amounts of previous orders of the client
   seuil(montant_client_connus , Cl_connu),
   seuil(montant_facteur_mediane , Mt_fac_med),% here i pulled the threshold defining how many times the mediane the amount becomes suspecious
   seuil(montant_min_b , Mt_min) , % here i pulled the threshold for the minimum amount for the rule b to fire
