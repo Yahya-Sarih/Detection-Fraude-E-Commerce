@@ -118,7 +118,7 @@ def points(id_commande):
     commande = convertir_en_atome(id_commande)
 
     resultat = janus.query_once(
-        f"findall(P, risque({commande}, frequence, P, _), L)"
+        f"findall(_P, risque({commande}, frequence, _P, _), L)"
     )
 
     return sorted(resultat["L"])
@@ -261,7 +261,7 @@ janus.consult(FICHIER_REGLES.as_posix())
 
 
 # ------------------------------------------------------------
-# R1 : 5 commandes en 10 minutes -> 25 points
+# R1 : 5 commandes en 10 minutes -> 40 points (+ R2 : 5, commandes espacées de 60 s)
 # ------------------------------------------------------------
 
 vider_donnees()
@@ -276,7 +276,7 @@ for i in range(5):
 verifier(
     "R1 : 5 commandes en 10 minutes",
     points("r1_1"),
-    [25]
+    [5, 40]
 )
 
 
@@ -296,12 +296,12 @@ for i in range(3):
 verifier(
     "R2 : 3 commandes rapprochées",
     points("r2_1"),
-    [15]
+    [5]
 )
 
 
 # ------------------------------------------------------------
-# R3 : 3 moyens de paiement différents -> 5 points
+# R3 : 3 moyens de paiement différents -> 3 points (+ R2 : 5, commandes espacées de 60 s)
 # ------------------------------------------------------------
 
 vider_donnees()
@@ -319,12 +319,12 @@ for i, methode in enumerate(methodes):
 verifier(
     "R3 : 3 moyens de paiement différents",
     points("r3_1"),
-    [5]
+    [3, 5]
 )
 
 
 # ------------------------------------------------------------
-# R4 : 2 appareils différents -> 5 points
+# R4 : 2 appareils différents -> 2 points
 # ------------------------------------------------------------
 
 vider_donnees()
@@ -342,7 +342,7 @@ for i, appareil in enumerate(appareils):
 verifier(
     "R4 : 2 appareils différents",
     points("r4_1"),
-    [5]
+    [2]
 )
 
 
@@ -425,7 +425,7 @@ verifier(
 verifier(
     "i1 : R1, R2, R3 et R4 se déclenchent",
     points("i1"),
-    [5, 5, 15, 25]
+    [2, 3, 5, 40]
 )
 
 

@@ -102,8 +102,8 @@ frequence_compter_appareils(Client, DateDebut, Fenetre, Nombre) :-
 % 4. REGLES DE DETECTION DE FRAUDE
 % ------------------------------------------------------------
 
-% R1 : Frequence elevee de commandes 25 points au moins 5 commandes passees en 10 minutes.
-risque(Id, frequence, 25, Raison) :-
+% R1 : Frequence elevee de commandes 40 points au moins 5 commandes passees en 10 minutes.
+risque(Id, frequence, 40, Raison) :-
     attr(Id, id_client, Client),
     attr(Id, date_commande, Date),
     seuil(frequence_fenetre, Fenetre),
@@ -121,9 +121,9 @@ risque(Id, frequence, 25, Raison) :-
         [Nombre, Fenetre]
     ).
 
-% R2 : Commandes consecutives tres rapprochees 15 points  Au moins 3 commandes consecutives avec un intervalle
+% R2 : Commandes consecutives tres rapprochees 5 points  Au moins 3 commandes consecutives avec un intervalle
 % inferieur ou egal a 120 secondes entre chaque commande.
-risque(Id, frequence, 15, Raison) :-
+risque(Id, frequence, 5, Raison) :-
     attr(Id, id_client, Client),
     frequence_rafale(Id, Client),
     seuil(frequence_min_rapide, Minimum),
@@ -133,8 +133,8 @@ risque(Id, frequence, 15, Raison) :-
         'Commandes rapprochees : au moins ~w commandes consecutives avec des intervalles inferieurs ou egaux a ~w secondes.',
         [Minimum, Limite]
     ).
-% R3 : Utilisation de plusieurs moyens de paiement 5 points Au moins 3 moyens de paiement differents en 10 minutes.
-risque(Id, frequence, 5, Raison) :-
+% R3 : Utilisation de plusieurs moyens de paiement 3 points Au moins 3 moyens de paiement differents en 10 minutes.
+risque(Id, frequence, 3, Raison) :-
     attr(Id, id_client, Client),
     attr(Id, date_commande, Date),
     seuil(frequence_fenetre, Fenetre),
@@ -152,8 +152,8 @@ risque(Id, frequence, 5, Raison) :-
         [Nombre, Fenetre]
     ).
 
-% R4 : Utilisation de plusieurs appareils 5 points Au moins 2 appareils differents en 10 minutes.
-risque(Id, frequence, 5, Raison) :-
+% R4 : Utilisation de plusieurs appareils 2 points Au moins 2 appareils differents en 10 minutes.
+risque(Id, frequence, 2, Raison) :-
     attr(Id, id_client, Client),
     attr(Id, date_commande, Date),
     seuil(frequence_fenetre, Fenetre),
