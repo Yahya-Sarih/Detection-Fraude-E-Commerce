@@ -62,7 +62,7 @@ commandes = pd.DataFrame({
 })
 copie_avant = commandes.copy()
 
-resultat = preparer(commandes)
+resultat = preparer_montant(commandes)
 ligne = {r["id_commande"]: r for r in resultat.to_dict(orient="records")}
 
 verifier("a1 : 0 commande avant", ligne["a1"]["montant_nb_precedentes"], 0)
