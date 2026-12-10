@@ -8,7 +8,6 @@ seuil(montant_client_connus , 3).% here it defines how many orders a client has 
 seuil(montant_facteur_mediane , 3). % here its how many times the usual amount for the rule to fire
 seuil(montant_min_b , 1000). % here its the minimum amount to fire rule b
 
-
 % here i will define rule c : unusual for the shop : amount > 95th percentile of all orders . points : 10
 
 risque(Id , montant , 10 , Raison):-
@@ -42,6 +41,6 @@ risque(Id , montant , 40 , Raison):-
   M >= Mt_min ,% here i am making sure that the amount is over the threshold
   X is M/Nb_med_prec , % here i am coutning how many times the amount is greater than the mediane
   format(string(Raison) , "montant de ~2f DH, soit ~1f fois la médiane habituelle de ce client (~2f DH)" , [M , X , Nb_med_prec]). % if the client is old , and the amount if greater X times the previous orders mediane , and the amount is more than the threshold , an alert of 40 points fires and the raison is stocked 
-  
+
 
   
