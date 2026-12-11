@@ -1,28 +1,27 @@
+# here we import what the dashboard needs : sys and Path to find our engine, pandas for the tables and streamlit for the web page
 import sys
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
-# -------------------------------------------------------------------
-# CONFIGURATION
-# -------------------------------------------------------------------
+# same trick as in the fraud engine : we go up from dashboard/ to the root of the project then into integration/
 ROOT = Path(__file__).resolve().parent.parent
 INTEGRATION_DIR = ROOT / "integration"
 sys.path.insert(0, str(INTEGRATION_DIR))
 
-from fraud_engine import analyser  # noqa: E402
+# now python can find our engine so we import the analyser() function that runs the whole detection
+from fraud_engine import analyser
 
 
+# here we set the title of the browser tab and use the whole width of the screen
 st.set_page_config(
     page_title="FraudGuard | E-Commerce Intelligence",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
-# -------------------------------------------------------------------
-# STYLE
-# -------------------------------------------------------------------
+# this is just the design of the page (fonts, colors, cards) written in CSS , it doesnt change any result
 st.markdown(
     """
     <style>
@@ -83,18 +82,18 @@ st.markdown(
 )
 
 
-# -------------------------------------------------------------------
-# DATA + ENGINE
-# -------------------------------------------------------------------
+# here we call our engine inside a function with a cache
+# streamlit reruns the whole file every time we click something, the cache keeps the results so prolog doesnt rerun every click
 @st.cache_data(show_spinner="Analyse des commandes par le moteur Python / Prolog...")
 def charger_resultats():
-    """Exécute le moteur antifraude et met en cache son DataFrame."""
     return analyser()
 
 
+# this function cleans the table we got from the engine so the dashboard can use it safely
 def preparer_dataframe(data):
     df = data.copy()
 
+    # first we check that the engine gave us the 4 columns we need, if one is missing we stop with a clear error
     required = ["id_commande", "Points", "Raison", "alerte"]
     missing = [col for col in required if col not in df.columns]
     if missing:
@@ -102,6 +101,7 @@ def preparer_dataframe(data):
             "Colonnes absentes du résultat du moteur : " + ", ".join(missing)
         )
 
+    # then we make sure every column has the right type (numbers, dates, booleans)
     df["Points"] = pd.to_numeric(df["Points"], errors="coerce").fillna(0)
     df["alerte"] = df["alerte"].fillna(False).astype(bool)
 
@@ -118,6 +118,7 @@ def preparer_dataframe(data):
             df["est_fraude"], errors="coerce"
         ).fillna(0).astype(int)
 
+    # if a column doesnt exist we create it with a default value so the pages dont crash
     if "type_fraude" not in df.columns:
         df["type_fraude"] = "Non renseigné"
 
@@ -127,8 +128,8 @@ def preparer_dataframe(data):
     return df
 
 
+# the Raison column is a list of reasons per order , this function always gives back a clean list even if the value is empty
 def extraire_raisons(value):
-    """Normalise la colonne Raison, qui contient généralement une liste."""
     if isinstance(value, list):
         return [str(item) for item in value if str(item).strip()]
     if pd.isna(value):
@@ -137,19 +138,23 @@ def extraire_raisons(value):
     return [value] if value else []
 
 
+# here we measure how good our detection is by comparing the alerts to the real labels (est_fraude)
+# the labels are only used here to measure , the prolog rules never see them
 def calculer_indicateurs_evaluation(data):
-    """Compare les alertes aux labels réels, uniquement pour l'évaluation."""
     if "est_fraude" not in data.columns:
         return None
 
     y_true = data["est_fraude"].astype(int)
     y_pred = data["alerte"].astype(int)
 
+    # TP = real fraud and alert , TN = normal and no alert , FP = normal but alert (false alarm) , FN = fraud we missed
     tp = int(((y_true == 1) & (y_pred == 1)).sum())
     tn = int(((y_true == 0) & (y_pred == 0)).sum())
     fp = int(((y_true == 0) & (y_pred == 1)).sum())
     fn = int(((y_true == 1) & (y_pred == 0)).sum())
 
+    # precision = out of our alerts how many are real frauds , recall = out of the real frauds how many we caught , f1 = a mix of both
+    # the 'if ... else 0' is there so we never divide by zero
     precision = tp / (tp + fp) if tp + fp else 0
     recall = tp / (tp + fn) if tp + fn else 0
     f1 = (
@@ -169,9 +174,7 @@ def calculer_indicateurs_evaluation(data):
     }
 
 
-# -------------------------------------------------------------------
-# LOAD
-# -------------------------------------------------------------------
+# now we run the engine and clean its table , if something goes wrong (prolog, janus ...) we show the error on the page instead of crashing
 try:
     raw_df = charger_resultats()
     df = preparer_dataframe(raw_df)
@@ -183,19 +186,19 @@ except Exception as exc:
     )
     st.stop()
 
+# if the engine gave us no orders at all there is nothing to show so we stop here
 if df.empty:
     st.warning("Le moteur n'a retourné aucune commande.")
     st.stop()
 
 
-# -------------------------------------------------------------------
-# SIDEBAR
-# -------------------------------------------------------------------
+# everything inside this block is shown in the sidebar on the left (navigation + filters)
 with st.sidebar:
     st.markdown("## FraudGuard")
     st.caption("E-COMMERCE FRAUD INTELLIGENCE")
     st.divider()
 
+    # here the user chooses which of the 4 pages he wants to see
     page = st.radio(
         "NAVIGATION",
         ["Overview", "Fraud analysis", "Transactions", "Model performance"],
@@ -205,8 +208,11 @@ with st.sidebar:
     st.divider()
     st.markdown("### Filtres")
 
+    # we start from a copy of all the orders then each filter below removes the rows that dont match
+    # we never touch df itself so we can always come back to all the orders
     filtered = df.copy()
 
+    # filter 1 : keep only the orders between the two dates chosen
     if "date_commande" in filtered.columns:
         dates = filtered["date_commande"].dropna()
         if not dates.empty:
@@ -226,6 +232,8 @@ with st.sidebar:
                     )
                 ]
 
+    # filter 2 : keep only the orders whose score is inside the range of the slider
+    # careful : this only filters what we display , it doesnt change the prolog thresholds
     max_score = max(1, int(df["Points"].max()))
     score_range = st.slider(
         "Score de risque",
@@ -237,6 +245,7 @@ with st.sidebar:
         filtered["Points"].between(score_range[0], score_range[1])
     ]
 
+    # filter 3 : all orders , only alerts or only the ones without alert
     alert_choice = st.selectbox(
         "Statut de détection",
         ["Toutes les commandes", "Alertes uniquement", "Sans alerte"],
@@ -246,6 +255,7 @@ with st.sidebar:
     elif alert_choice == "Sans alerte":
         filtered = filtered[~filtered["alerte"]]
 
+    # filter 4 : payment methods , all of them are selected by default
     if "methode_paiement" in filtered.columns:
         methods = sorted(
             filtered["methode_paiement"].dropna().astype(str).unique().tolist()
@@ -257,6 +267,7 @@ with st.sidebar:
             filtered["methode_paiement"].astype(str).isin(selected_methods)
         ]
 
+    # filter 5 : billing countries , same idea
     if "pays_facturation" in filtered.columns:
         countries = sorted(
             filtered["pays_facturation"].dropna().astype(str).unique().tolist()
@@ -270,14 +281,13 @@ with st.sidebar:
 
     st.divider()
     st.caption("Moteur : Python · Pandas · SWI-Prolog · Janus")
+    # this button empties the cache and reruns the engine , useful if we changed the rules or the csv
     if st.button("↻ Recalculer les détections", use_container_width=True):
         charger_resultats.clear()
         st.rerun()
 
 
-# -------------------------------------------------------------------
-# COMMON HEADER
-# -------------------------------------------------------------------
+# the big title at the top , shown on every page
 st.markdown(
     """
     <div class="hero">
@@ -291,16 +301,16 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+# here we tell the user how many orders are left after the filters
 st.caption(
     f"Affichage de **{len(filtered):,}** commande(s) sur **{len(df):,}** "
     "après application des filtres."
 )
 
 
-# -------------------------------------------------------------------
-# OVERVIEW
-# -------------------------------------------------------------------
+# PAGE 1 : overview , the big numbers and two charts
 if page == "Overview":
+    # first we compute the numbers we want to show (number of orders, alerts, orders with a score, average score)
     total = len(filtered)
     alerts = int(filtered["alerte"].sum())
     flagged = int((filtered["Points"] > 0).sum())
@@ -312,6 +322,7 @@ if page == "Overview":
         else None
     )
 
+    # then we show them in 4 cards side by side
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Total transactions", f"{total:,}")
     k2.metric("Fraud alerts", f"{alerts:,}", f"{alert_rate:.1f}% du total")
@@ -327,6 +338,7 @@ if page == "Overview":
         unsafe_allow_html=True,
     )
 
+    # two columns : the left one a bit wider than the right one
     left, right = st.columns([1.55, 1])
 
     with left:
@@ -334,6 +346,7 @@ if page == "Overview":
         if "date_commande" in filtered.columns:
             temporal = filtered.dropna(subset=["date_commande"]).copy()
             if not temporal.empty:
+                # we keep only the day of each order then count how many orders per day with groupby
                 temporal["Jour"] = temporal["date_commande"].dt.date
                 daily = (
                     temporal.groupby("Jour")
@@ -350,6 +363,7 @@ if page == "Overview":
     with right:
         st.markdown("### Distribution du risque")
         risk_df = filtered.copy()
+        # pd.cut puts each score in a level : 0-19 low , 20-39 moderate , 40+ high (40 is our alert threshold)
         risk_df["Niveau de risque"] = pd.cut(
             risk_df["Points"],
             bins=[-float("inf"), 19, 39, float("inf")],
@@ -364,6 +378,7 @@ if page == "Overview":
         st.bar_chart(risk_distribution, use_container_width=True)
 
     st.markdown("## Dernières commandes à risque")
+    # the 8 alerts with the highest score
     alerts_df = filtered[filtered["alerte"]].sort_values(
         "Points", ascending=False
     ).head(8)
@@ -390,9 +405,7 @@ if page == "Overview":
         )
 
 
-# -------------------------------------------------------------------
-# FRAUD ANALYSIS
-# -------------------------------------------------------------------
+# PAGE 2 : fraud analysis , what reasons prolog gives the most
 elif page == "Fraud analysis":
     st.markdown("## Analyse des signaux de fraude")
     st.markdown(
@@ -404,6 +417,7 @@ elif page == "Fraud analysis":
 
     with left:
         st.markdown("### Raisons de détection les plus fréquentes")
+        # we put all the reasons of all the orders in one big list then count each one with value_counts
         reason_rows = []
         for reasons in filtered["Raison"].apply(extraire_raisons):
             reason_rows.extend(reasons)
@@ -422,6 +436,7 @@ elif page == "Fraud analysis":
 
     with right:
         st.markdown("### Catégories de fraude du dataset")
+        # right side : how many frauds of each type are in the dataset (labels , only to compare)
         if "type_fraude" in filtered.columns:
             labels = filtered["type_fraude"].fillna("Non renseigné").astype(str)
             labels = labels[labels.str.lower() != "aucune"]
@@ -442,6 +457,7 @@ elif page == "Fraud analysis":
             st.info("La colonne type_fraude n'est pas disponible.")
 
     st.markdown("### Score de risque par transaction")
+    # same levels as in the overview but shown as a table
     score_data = filtered[["Points"]].copy()
     score_data["Niveau"] = pd.cut(
         score_data["Points"],
@@ -454,6 +470,7 @@ elif page == "Fraud analysis":
     )
 
     st.markdown("### Détail des signaux")
+    # every order that has at least one reason , with its reasons joined in one readable text
     reasons_detail = filtered[
         filtered["Raison"].apply(lambda x: len(extraire_raisons(x)) > 0)
     ][["id_commande", "Points", "Raison"]].copy()
@@ -467,9 +484,7 @@ elif page == "Fraud analysis":
     )
 
 
-# -------------------------------------------------------------------
-# TRANSACTIONS
-# -------------------------------------------------------------------
+# PAGE 3 : transactions , search an order and see why it was flagged
 elif page == "Transactions":
     st.markdown("## Explorateur des transactions")
     st.markdown(
@@ -482,6 +497,7 @@ elif page == "Transactions":
         placeholder="Ex. ORD0122 ou C016",
     )
 
+    # the search keeps the orders whose id or client id contains what the user typed (not case sensitive)
     table_df = filtered.copy()
     if search.strip():
         search_value = search.strip().lower()
@@ -493,6 +509,7 @@ elif page == "Transactions":
                 )
         table_df = table_df[mask]
 
+    # the user chooses to sort by score or by amount
     sort_col = st.selectbox(
         "Trier les transactions",
         ["Points", "montant"] if "montant" in table_df.columns else ["Points"],
@@ -518,6 +535,7 @@ elif page == "Transactions":
         hide_index=True,
     )
 
+    # this button lets us download the table we see as a csv file
     st.download_button(
         "⬇ Télécharger les transactions filtrées (CSV)",
         data=table_df.to_csv(index=False).encode("utf-8-sig"),
@@ -526,6 +544,7 @@ elif page == "Transactions":
         use_container_width=True,
     )
 
+    # the order card : we pick one order and show its info on the left and the engine result on the right
     st.markdown("### Fiche détaillée d'une commande")
     if "id_commande" in table_df.columns and not table_df.empty:
         selected_order = st.selectbox(
@@ -554,6 +573,7 @@ elif page == "Transactions":
         with detail_right:
             st.markdown("**Résultat de l'analyse**")
             st.metric("Score de risque", f"{selected_row['Points']:.0f}")
+            # red if alert , orange if it has points but under 40 , green if nothing was detected
             if bool(selected_row["alerte"]):
                 st.error("Alerte déclenchée — score ≥ 40")
             elif selected_row["Points"] > 0:
@@ -562,6 +582,7 @@ elif page == "Transactions":
                 st.success("Aucun signal de risque détecté.")
 
             st.markdown("**Raisons retournées par Prolog**")
+            # here we show the justifications prolog gave for this order , one per line
             reasons = extraire_raisons(selected_row["Raison"])
             if reasons:
                 for reason in reasons:
@@ -572,9 +593,7 @@ elif page == "Transactions":
         st.info("Aucune transaction disponible pour cette recherche.")
 
 
-# -------------------------------------------------------------------
-# MODEL PERFORMANCE
-# -------------------------------------------------------------------
+# PAGE 4 : model performance , how good our rules are compared to the real labels
 elif page == "Model performance":
     st.markdown("## Évaluation du système de détection")
     st.markdown(
@@ -582,6 +601,7 @@ elif page == "Model performance":
         unsafe_allow_html=True,
     )
 
+    # we use the function from the top of the file , careful : it is computed on the filtered orders only
     evaluation = calculer_indicateurs_evaluation(filtered)
 
     if evaluation is None:
@@ -602,6 +622,7 @@ elif page == "Model performance":
         m3.metric("F1-score", f"{evaluation['f1']:.1%}")
 
         st.markdown("### Matrice de confusion")
+        # the confusion matrix : real answer on the rows , what our engine said on the columns
         confusion = pd.DataFrame(
             [
                 [evaluation["TN"], evaluation["FP"]],
@@ -620,6 +641,7 @@ elif page == "Model performance":
 
         st.markdown("### Alertes par catégorie réelle")
         if "type_fraude" in filtered.columns:
+            # alerts per real fraud type , this is how we saw that frequence only catches 20/50
             evaluation_df = filtered.copy()
             evaluation_df["Résultat moteur"] = evaluation_df["alerte"].map(
                 {True: "Alerte", False: "Sans alerte"}
@@ -637,9 +659,7 @@ elif page == "Model performance":
         )
 
 
-# -------------------------------------------------------------------
-# FOOTER
-# -------------------------------------------------------------------
+# a small line at the bottom of every page with the tools we used
 st.divider()
 st.caption(
     "FraudGuard · Projet académique de détection de fraude e-commerce · "
